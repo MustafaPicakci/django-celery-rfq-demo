@@ -1,4 +1,5 @@
-from django.urls import path
+from django.conf import settings
+from django.urls import include, path
 
 from rfq import views
 
@@ -8,3 +9,6 @@ urlpatterns = [
     path("rfqs/<int:rfq_id>/resend", views.resend_unconfirmed),
     path("quotes/<str:token>", views.submit_quote),
 ]
+
+if settings.DEMO:
+    urlpatterns.append(path("", include("rfq.demo")))

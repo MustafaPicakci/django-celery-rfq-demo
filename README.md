@@ -1,85 +1,105 @@
-# Background jobs with Django, Celery and RabbitMQ
+# One request, 20 emails, and nobody has to wait
 
 English | [Türkçe](README.tr.md)
 
-A small demo of moving slow work out of web requests. A buyer creates a request for quotation (RFQ), every supplier gets an email, and the quotes are combined into one summary.
+A buyer needs steel pipes and asks 20 suppliers for a price. Every supplier gets an email, replies with a price, and the best offer is picked.
 
-```text
-Create RFQ  →  send emails  →  collect quotes  →  combine quotes
-web request    workers         web request        worker
-```
+That sounds simple, but three things go wrong in such a system. This demo shows each of them and how to solve it with Django, Celery and RabbitMQ.
 
-## Result
+![The demo page: sending emails without and with a queue, closing at the deadline, and crashing two workers](docs/demo-en.gif)
 
-Measured on a laptop with 20 suppliers, three workers and a simulated delay of 0.3 seconds per email:
+## The three problems
 
-| | The user waits |
+| Problem | Solution |
 |---|---|
-| Emails sent inside the web request | 6.36 s |
-| Emails sent through RabbitMQ | 0.09 s |
+| **The buyer has to wait.** The website sends 20 emails one by one, and the page keeps loading until the last one is out. | The website puts 20 small jobs into a queue and answers at once. Background programs, called workers, send the emails. **The wait went from 6.4 seconds to 0.1.** |
+| **Some suppliers never reply.** Somebody has to decide when to compare the prices. | The last reply starts the comparison. If some are missing, a job that runs every minute closes the request at its deadline. |
+| **A worker crashes while sending.** Nobody knows whether its email left, and sending it again could give the supplier the same email twice. | Each email is marked before it is sent. An unfinished one is never repeated automatically. It is listed, and a person decides. |
 
-All 20 emails were sent in the background within 0.81 seconds.
+The times were measured on a laptop, with an added delay of 0.3 seconds per email to stand in for a real email provider.
 
-## Run it
+## Try it
 
 You need Docker.
 
 ```bash
 cp .env.example .env
 docker compose up -d --build --scale worker=3
-docker compose exec web python manage.py demo
 ```
 
-No real email is sent. Open http://localhost:8025 to see the messages.
+Open **http://localhost:8000** and press the buttons. The page explains each step while it happens.
+
+No real email is sent. All messages arrive in a test mailbox at http://localhost:8025.
 
 To remove everything, run `docker compose down`.
 
-## What happens when something fails
+## How it works
 
-| Problem | Result |
-|---|---|
-| A worker dies before sending an email | RabbitMQ gives the task to another worker |
-| A worker dies while sending an email | The email is not sent again. It is listed for a person to check |
-| The same task runs twice | The second run sees the mark of the first one and stops |
-| The email server is down | The task is tried again, with a longer wait each time |
-| RabbitMQ is down | The RFQ is still saved, and its emails are sent later |
-| The database goes down right after an email was sent | The worker waits and saves the result |
-| Some suppliers never answer | The RFQ is closed at its deadline with the quotes it has |
-
-I killed the workers, RabbitMQ and PostgreSQL while 120 emails were being sent, several times each. The system never sent an email twice by itself. When all three workers were killed at once, 2 to 12 emails were listed for checking.
-
-### Why some emails need a person
-
-Sending an email and saving that it was sent are two separate steps. If a worker dies between them, nobody can tell from our side whether the email left. So each email is marked as "sending" first, and an unfinished one is never sent again automatically.
-
-`GET /rfqs/<id>` lists these suppliers under `unconfirmed`. Look up the email at your mail provider by its `Message-ID`, then send again only to the suppliers who did not get it:
-
-```bash
-curl -X POST http://localhost:8000/rfqs/1/resend -d '{"suppliers": ["supplier1@example.com"]}'
+```mermaid
+flowchart LR
+    Buyer([Buyer]) -->|"1. asks for prices"| Web[Django website]
+    Web -->|"2. answers at once"| Buyer
+    Web -->|"3. 20 jobs"| Queue[(RabbitMQ queue)]
+    Queue --> W1[Worker 1]
+    Queue --> W2[Worker 2]
+    Queue --> W3[Worker 3]
+    W1 & W2 & W3 -->|"4. emails"| Suppliers([20 suppliers])
+    Suppliers -->|"5. prices"| Web
 ```
 
-If a supplier sends a quote, their email has clearly arrived and it leaves the list.
+When the last price arrives, or the deadline passes, one more job goes into the queue. A worker takes it, compares the prices and stores the best offer.
 
-## How it is built
+Every step is saved in PostgreSQL, so nothing depends on a program staying alive for the days that suppliers need to answer.
 
-- **More workers, no code changes.** Workers share the same queues. `--scale worker=3` starts three of them.
-- **Separate queues.** Emails have their own queue, so a large mailing can be given its own workers.
-- **Scheduled jobs.** Celery Beat closes overdue RFQs and looks for unsent emails every minute.
-- **The workflow is kept in PostgreSQL.** Suppliers may take days to answer, so no task waits for them. The last quote, or the deadline, starts the final step.
+### What happens to one email
+
+```mermaid
+stateDiagram-v2
+    state "In the queue" as queue
+    state "Sending" as sending
+    state "Sent" as sent
+    state "Replied" as replied
+    state "To check" as check
+    [*] --> queue
+    queue --> sending: a worker marks it
+    sending --> sent: the email is out
+    sent --> replied: the supplier sends a price
+    sending --> check: the worker died
+    check --> queue: a person sends it again
+    check --> replied: the supplier sends a price
+```
+
+Only one worker can set the "sending" mark. If a job reaches a second worker, that worker sees the mark and stops.
+
+## Tested by breaking it
+
+I killed the workers, RabbitMQ and PostgreSQL several times while 120 emails were being sent.
+
+| What was stopped | Result |
+|---|---|
+| All three workers at once | No email went out twice by itself. 2 to 12 were listed for checking |
+| RabbitMQ | All 120 arrived, each of them once |
+| PostgreSQL | No email went out twice by itself. At most one was listed for checking |
+| The email server | The remaining emails went out after it came back |
+
+If RabbitMQ is down when the buyer sends the request, the request is still saved and the emails go out later.
+
+## Where to look in the code
 
 | File | Contents |
 |---|---|
-| `rfq/services.py` | Business rules, without any Celery code |
-| `rfq/tasks.py` | Celery tasks, retries and scheduled jobs |
+| `rfq/services.py` | The rules: sending once, saving prices, picking the best offer |
+| `rfq/tasks.py` | The Celery jobs, retries and scheduled jobs |
 | `rfq/views.py` | The HTTP endpoints |
+| `rfq/demo.py`, `rfq/demo.html` | The demo page. The rest of the code does not use them |
 | `config/settings.py` | Celery and RabbitMQ settings |
 
-## Tests
+More workers need no code change: `--scale worker=3` starts three that share the same queues. Emails have their own queue, so a large mailing can be given its own workers and does not hold up other jobs.
+
+Run the tests with:
 
 ```bash
 docker compose exec web python manage.py test
 ```
 
-The tests use a real PostgreSQL database. Some of them run several database connections at the same time.
-
-This is a demo: the API has no login, and the passwords in `.env.example` are for local use only.
+This is a demo: it has no login, and the passwords in `.env.example` are for local use only.

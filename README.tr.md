@@ -1,85 +1,105 @@
-# Django, Celery ve RabbitMQ ile arka plan işleri
+# Tek istek, 20 e-posta ve kimse beklemiyor
 
 [English](README.md) | Türkçe
 
-Yavaş işleri web isteğinin dışına taşımayı gösteren küçük bir örnek. Alıcı bir teklif isteği oluşturur, her tedarikçiye e-posta gider, gelen teklifler tek bir özette birleşir.
+Bir alıcının çelik boruya ihtiyacı var ve 20 tedarikçiden fiyat istiyor. Her tedarikçiye e-posta gidiyor, tedarikçi fiyatını yazıyor, en iyi teklif seçiliyor.
 
-```text
-İstek oluştur  →  e-postaları gönder  →  teklifleri topla  →  teklifleri birleştir
-web isteği        işçiler                web isteği           işçi
-```
+Kulağa basit geliyor, ama böyle bir sistemde üç şey bozulur. Bu örnek her birini ve Django, Celery ve RabbitMQ ile nasıl çözüldüğünü gösteriyor.
 
-## Sonuç
+![Demo ekranı: e-postaları kuyruksuz ve kuyrukla göndermek, son tarihte kapatmak ve iki işçiyi çökertmek](docs/demo-tr.gif)
 
-Bir dizüstü bilgisayarda 20 tedarikçi, üç işçi ve e-posta başına 0,3 saniyelik yapay gecikmeyle ölçüldü:
+## Üç sorun
 
-| | Kullanıcının beklediği süre |
+| Sorun | Çözüm |
 |---|---|
-| E-postalar web isteğinin içinde gönderilince | 6,36 sn |
-| E-postalar RabbitMQ üzerinden gönderilince | 0,09 sn |
+| **Alıcı beklemek zorunda kalıyor.** Site 20 e-postayı tek tek gönderiyor, sonuncusu gidene kadar sayfa yükleniyor. | Site kuyruğa 20 küçük iş bırakıp hemen cevap veriyor. E-postaları arka planda işçi denen programlar gönderiyor. **Bekleme 6,4 saniyeden 0,1 saniyeye indi.** |
+| **Bazı tedarikçiler hiç cevap vermiyor.** Fiyatların ne zaman karşılaştırılacağına birinin karar vermesi gerekiyor. | Son cevap gelince karşılaştırma başlıyor. Eksik varsa, her dakika çalışan bir iş son tarihte isteği kapatıyor. |
+| **İşçi gönderirken çöküyor.** E-postanın gidip gitmediğini kimse bilemiyor, yeniden göndermek tedarikçiye aynı e-postayı iki kez ulaştırabilir. | Her e-posta gönderilmeden önce işaretleniyor. Yarım kalan asla kendiliğinden tekrarlanmıyor. Listeye konuyor, kararı bir insan veriyor. |
 
-20 e-postanın hepsi arka planda 0,81 saniyede gitti.
+Süreler bir dizüstü bilgisayarda ölçüldü. Gerçek bir e-posta servisinin yerini tutsun diye e-posta başına 0,3 saniye gecikme eklendi.
 
-## Çalıştır
+## Dene
 
 Docker gerekir.
 
 ```bash
 cp .env.example .env
 docker compose up -d --build --scale worker=3
-docker compose exec web python manage.py demo
 ```
 
-Gerçek e-posta gönderilmez. Mesajları http://localhost:8025 adresinde görebilirsin.
+**http://localhost:8000** adresini aç ve düğmelere bas. Sayfa her adımı olurken anlatıyor. Sağ üstten Türkçeye geçebilirsin.
+
+Gerçek e-posta gönderilmez. Bütün mesajlar http://localhost:8025 adresindeki test posta kutusuna düşer.
 
 Her şeyi kaldırmak için `docker compose down` çalıştır.
 
-## Bir şey bozulunca ne olur
+## Nasıl çalışıyor
 
-| Sorun | Sonuç |
-|---|---|
-| İşçi, e-postayı göndermeden önce çöker | RabbitMQ işi başka bir işçiye verir |
-| İşçi, e-postayı gönderirken çöker | E-posta yeniden gönderilmez, birinin kontrol etmesi için listelenir |
-| Aynı iş iki kez çalışır | İkincisi birincinin işaretini görür ve durur |
-| E-posta sunucusu kapalıdır | İş, her seferinde daha uzun bekleyerek yeniden denenir |
-| RabbitMQ kapalıdır | Teklif isteği yine kaydedilir, e-postaları sonra gider |
-| E-posta gittiği anda veritabanı çöker | İşçi bekler ve sonucu kaydeder |
-| Bazı tedarikçiler cevap vermez | İstek, son tarihinde eldeki tekliflerle kapanır |
-
-120 e-posta gönderilirken işçileri, RabbitMQ'yu ve PostgreSQL'i birçok kez zorla kapattım. Sistem hiçbir e-postayı kendiliğinden iki kez göndermedi. Üç işçi birden ölünce 2 ile 12 arasında e-posta kontrol listesine düştü.
-
-### Bazı e-postaları neden bir insan kontrol ediyor
-
-E-postayı göndermek ve "gitti" diye kaydetmek iki ayrı adım. İşçi bu ikisinin arasında çökerse e-postanın gidip gitmediği bizim taraftan anlaşılamaz. Bu yüzden her e-posta önce "gönderiliyor" diye işaretlenir ve yarım kalan bir e-posta asla kendiliğinden yeniden gönderilmez.
-
-`GET /rfqs/<id>` bu tedarikçileri `unconfirmed` altında listeler. E-postayı, e-posta sağlayıcında `Message-ID` değeriyle ara, sonra yalnızca almamış olanlara yeniden gönder:
-
-```bash
-curl -X POST http://localhost:8000/rfqs/1/resend -d '{"suppliers": ["supplier1@example.com"]}'
+```mermaid
+flowchart LR
+    Buyer([Alıcı]) -->|"1. fiyat ister"| Web[Django sitesi]
+    Web -->|"2. hemen cevap verir"| Buyer
+    Web -->|"3. 20 iş"| Queue[(RabbitMQ kuyruğu)]
+    Queue --> W1[İşçi 1]
+    Queue --> W2[İşçi 2]
+    Queue --> W3[İşçi 3]
+    W1 & W2 & W3 -->|"4. e-postalar"| Suppliers([20 tedarikçi])
+    Suppliers -->|"5. fiyatlar"| Web
 ```
 
-Bir tedarikçi teklif verirse e-postası ulaşmış demektir ve listeden çıkar.
+Son fiyat gelince ya da süre dolunca kuyruğa bir iş daha bırakılır. Bir işçi onu alır, fiyatları karşılaştırır ve en iyi teklifi kaydeder.
 
-## Nasıl kurulu
+Her adım PostgreSQL'e kaydedilir. Tedarikçilerin cevabı günler sürebilir, ama hiçbir programın o süre boyunca ayakta kalması gerekmez.
 
-- **Kod değişmeden daha çok işçi.** İşçiler aynı kuyrukları paylaşır. `--scale worker=3` üç işçi başlatır.
-- **Ayrı kuyruklar.** E-postaların kendi kuyruğu var, yani büyük bir gönderime ayrı işçiler verilebilir.
-- **Zamanlanmış işler.** Celery Beat her dakika süresi dolan istekleri kapatır ve gitmemiş e-postaları arar.
-- **Akışın durumu PostgreSQL'de durur.** Tedarikçinin cevabı günler sürebilir, bu yüzden hiçbir iş onu beklemez. Son adımı, son gelen teklif ya da son tarih başlatır.
+### Tek bir e-postanın başına gelenler
+
+```mermaid
+stateDiagram-v2
+    state "Kuyrukta" as queue
+    state "Gönderiliyor" as sending
+    state "Gitti" as sent
+    state "Cevap verdi" as replied
+    state "Kontrol et" as check
+    [*] --> queue
+    queue --> sending: bir işçi işaretler
+    sending --> sent: e-posta çıktı
+    sent --> replied: tedarikçi fiyat yazar
+    sending --> check: işçi çöktü
+    check --> queue: bir insan yeniden gönderir
+    check --> replied: tedarikçi fiyat yazar
+```
+
+"Gönderiliyor" işaretini yalnızca bir işçi koyabilir. İş ikinci bir işçiye ulaşırsa o işçi işareti görür ve durur.
+
+## Bozarak denendi
+
+120 e-posta gönderilirken işçileri, RabbitMQ'yu ve PostgreSQL'i birçok kez zorla kapattım.
+
+| Kapatılan | Sonuç |
+|---|---|
+| Üç işçinin hepsi birden | Hiçbir e-posta kendiliğinden iki kez gitmedi. 2 ile 12 arasında e-posta kontrol listesine düştü |
+| RabbitMQ | 120'si de ulaştı, her biri bir kez |
+| PostgreSQL | Hiçbir e-posta kendiliğinden iki kez gitmedi. En fazla bir tanesi kontrol listesine düştü |
+| E-posta sunucusu | Geri gelince kalan e-postalar gitti |
+
+Alıcı isteği gönderdiğinde RabbitMQ kapalıysa istek yine kaydedilir, e-postalar sonra gider.
+
+## Kodda nereye bakmalı
 
 | Dosya | İçerik |
 |---|---|
-| `rfq/services.py` | İş kuralları, içinde Celery kodu yok |
+| `rfq/services.py` | Kurallar: bir kez gönderme, fiyatları kaydetme, en iyi teklifi seçme |
 | `rfq/tasks.py` | Celery işleri, yeniden denemeler ve zamanlanmış işler |
 | `rfq/views.py` | HTTP adresleri |
+| `rfq/demo.py`, `rfq/demo.html` | Demo ekranı. Kodun geri kalanı bunları kullanmaz |
 | `config/settings.py` | Celery ve RabbitMQ ayarları |
 
-## Testler
+Daha çok işçi için kod değişmez: `--scale worker=3` aynı kuyrukları paylaşan üç işçi başlatır. E-postaların ayrı bir kuyruğu var, yani büyük bir gönderime ayrı işçiler verilebilir ve diğer işler onu beklemez.
+
+Testleri çalıştırmak için:
 
 ```bash
 docker compose exec web python manage.py test
 ```
 
-Testler gerçek bir PostgreSQL veritabanı kullanır. Bazıları aynı anda birden çok veritabanı bağlantısı çalıştırır.
-
-Bu bir örnektir: API'de giriş yok, `.env.example` içindeki şifreler yalnızca yerel kullanım içindir.
+Bu bir örnektir: giriş ekranı yok, `.env.example` içindeki şifreler yalnızca yerel kullanım içindir.

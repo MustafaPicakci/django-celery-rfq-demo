@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RFQ demo</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --ink:#1c2430; --soft:#5b6675; --line:#dde2e8; --bg:#f5f6f8; --main:#1f5fbf; --ok:#1b7a43; --okbg:#e4f4ea; --warn:#9a4b00; --warnbg:#fff0dc; --busybg:#e3edfb; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+main { max-width:1180px; margin:0 auto; padding:28px 20px 60px }
+header { display:flex; gap:20px; justify-content:space-between; align-items:flex-start; margin-bottom:22px }
+h1 { font-size:27px; line-height:1.25; margin:0 0 6px } h2 { font-size:18px; margin:0 0 8px } p { margin:0 0 12px }
+header p { color:var(--soft); max-width:70ch; margin:0 }
+.cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:22px; align-items:start }
+.card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:16px }
+.board { position:sticky; top:16px }
+b.tag { display:block; font-size:13px; color:var(--soft); margin-bottom:1px }
+button, .link { font:inherit; font-weight:600; border-radius:7px; padding:8px 14px; cursor:pointer; border:1px solid var(--main); background:var(--main); color:#fff; margin:0 8px 8px 0 }
+button.second { background:#fff; color:var(--main) } button:disabled { opacity:.45; cursor:default }
+button:focus-visible, a:focus-visible { outline:3px solid #9cc0f5; outline-offset:2px }
+#lang { margin:0; flex:none } a { color:var(--main) }
+.waits { width:100%; border-collapse:collapse; margin-top:6px } .waits td { padding:6px 0; border-top:1px solid var(--line) } .waits td:last-child { text-align:right; font-weight:700; font-variant-numeric:tabular-nums }
+.counts { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:10px 0 14px; text-align:center }
+.counts div { border-radius:7px; padding:6px 2px; font-size:13px; background:#eef0f3 } .counts strong { display:block; font-size:21px; font-variant-numeric:tabular-nums }
+.tiles { display:grid; grid-template-columns:repeat(5,1fr); gap:6px }
+.tile { border-radius:7px; padding:6px 4px; text-align:center; font-size:13px; background:#eef0f3; min-height:50px } .tile strong { display:block }
+.sending { background:var(--busybg)!important } .sent { background:var(--okbg)!important; color:var(--ok) } .quoted { background:var(--ok)!important; color:#fff } .check { background:var(--warnbg)!important; color:var(--warn); outline:2px solid #e59a3c }
+#log { list-style:none; padding:0; margin:16px 0 0 } #log li { padding:6px 0; border-top:1px solid var(--line); display:flex; gap:10px } #log time { color:var(--soft); flex:0 0 52px; font-variant-numeric:tabular-nums }
+#checks { margin-top:14px } #checks button { padding:3px 10px; margin:0 0 0 8px } #checks li { margin-bottom:6px }
+.empty { color:var(--soft) }
+@media (max-width:860px) { .cols { grid-template-columns:1fr } .board { position:static } }
+</style>
+</head>
+<body>
+<main>
+<header><div><h1 data-t="title"></h1><p data-t="intro"></p></div><button id="lang" class="second"></button></header>
+<div class="cols">
+<div>
+  <section class="card"><h2 data-t="h1"></h2>
+    <p><b class="tag" data-t="problem"></b><span data-t="p1"></span></p><p><b class="tag" data-t="solution"></b><span data-t="s1"></span></p>
+    <button data-run="inside" class="second" data-t="b1a"></button><button data-run="queue" data-t="b1b"></button>
+    <table class="waits"><tr><td data-t="w1"></td><td id="wait-inside">–</td></tr><tr><td data-t="w2"></td><td id="wait-queue">–</td></tr></table></section>
+  <section class="card"><h2 data-t="h2"></h2>
+    <p><b class="tag" data-t="problem"></b><span data-t="p2"></span></p><p><b class="tag" data-t="solution"></b><span data-t="s2"></span></p>
+    <button id="all" data-t="b2a"></button><button id="some" class="second" data-t="b2b"></button><p class="empty" id="hint" data-t="hint" style="margin:0"></p></section>
+  <section class="card"><h2 data-t="h3"></h2>
+    <p><b class="tag" data-t="problem"></b><span data-t="p3"></span></p><p><b class="tag" data-t="solution"></b><span data-t="s3"></span></p>
+    <button data-run="crash" data-t="b3"></button></section>
+</div>
+<section class="card board" aria-live="polite"><h2 data-t="board"></h2>
+  <div class="counts" id="counts"></div><div class="tiles" id="tiles"></div><div id="checks"></div><ol id="log"></ol>
+  <p class="empty" id="empty" data-t="empty"></p></section>
+</div>
+</main>
+<script>
+const TEXT = {
+en: { title:"One request, 20 emails, and nobody has to wait",
+ intro:"A buyer needs steel pipes and asks 20 suppliers for a price. Every supplier gets an email, replies with a price, and the best offer is picked. This page shows three things that go wrong in such a system, and how they are solved here with Django, Celery and RabbitMQ.",
+ problem:"Problem", solution:"Solution",
+ h1:"1. The buyer has to wait", p1:"Each email takes __DELAY__ seconds. If the website sends all 20 itself, the buyer looks at a loading page until the last one is out.", s1:"The website only puts 20 small jobs into a queue and answers at once. Separate programs, the workers, send the emails in the background.",
+ b1a:"Send without a queue", b1b:"Send with a queue", w1:"Without a queue, the buyer waited", w2:"With a queue, the buyer waited",
+ h2:"2. Some suppliers never reply", p2:"The prices arrive over days, and a few never come. Somebody has to decide when to compare them.", s2:"The last reply starts the comparison. If some are missing, a job that runs every minute closes the request at its deadline and uses the prices it has.",
+ b2a:"All 20 reply", b2b:"Only 17 reply, then the deadline passes", hint:"First send the emails in step 1.",
+ h3:"3. A worker crashes while sending", p3:"If a worker dies halfway, nobody knows whether its email left. Sending it again could give the supplier the same email twice.", s3:"Each email is marked before it is sent. The system never repeats an unfinished one by itself. It lists it, and a person decides.",
+ b3:"Send, and crash two workers",
+ board:"What is happening now", empty:"Press a button on the left to start.",
+ waiting:"In the queue", sending:"Sending", sent:"Sent", quoted:"Replied", check:"To check",
+ l_inside:"The website sends the emails itself. The buyer is waiting.", l_queue:"The website put 20 jobs into the queue and answered. The buyer can go on working.", l_inside_end:"Only now does the buyer get an answer.",
+ l_sent:"All 20 emails are out.", l_reply:n=>`${n} suppliers replied with a price.`, l_deadline:"The deadline passed. The scheduled job closes the request.",
+ l_best:(e,a,n)=>`A worker compared ${n} prices. Best offer: ${e} with $${a}.`,
+ l_crash:"Two workers will die while sending: one just before its email leaves, one just after.", l_rest:"18 emails are out. The two unfinished jobs went to other workers, which saw the mark and did not send them again.",
+ l_wait:"The system waits a moment in case a worker is only slow.", l_check:"Two emails are uncertain. They are listed for a person.", l_again:e=>`You sent the email to ${e} again.`,
+ check_title:"Did these emails arrive?", check_help:"Open the test mailbox and search for the address. One of them did arrive. Send again only to the other one.", mailbox:"Open the test mailbox", again:"Send again", arrived:"It arrived" , l_arrived:e=>`You found the email to ${e} in the mailbox, so it is not sent again.`, failed:"The server did not answer. Is everything running?" },
+tr: { title:"Tek istek, 20 e-posta ve kimse beklemiyor",
+ intro:"Bir alıcının çelik boruya ihtiyacı var ve 20 tedarikçiden fiyat istiyor. Her tedarikçiye e-posta gidiyor, tedarikçi fiyatını yazıyor, en iyi teklif seçiliyor. Bu sayfa böyle bir sistemde bozulan üç şeyi ve bunların Django, Celery ve RabbitMQ ile nasıl çözüldüğünü gösteriyor.",
+ problem:"Sorun", solution:"Çözüm",
+ h1:"1. Alıcı beklemek zorunda kalıyor", p1:"Her e-posta __DELAY__ saniye sürüyor. 20 e-postayı site kendisi gönderirse alıcı, sonuncusu gidene kadar yüklenen sayfaya bakıyor.", s1:"Site yalnızca kuyruğa 20 küçük iş bırakıp hemen cevap veriyor. E-postaları arka planda işçi denen ayrı programlar gönderiyor.",
+ b1a:"Kuyruksuz gönder", b1b:"Kuyrukla gönder", w1:"Kuyruksuz, alıcının beklediği süre", w2:"Kuyrukla, alıcının beklediği süre",
+ h2:"2. Bazı tedarikçiler hiç cevap vermiyor", p2:"Fiyatlar günler içinde geliyor, birkaçı hiç gelmiyor. Karşılaştırmanın ne zaman yapılacağına birinin karar vermesi gerekiyor.", s2:"Son cevap gelince karşılaştırma başlıyor. Eksik varsa, her dakika çalışan bir iş son tarihte isteği kapatıp eldeki fiyatları kullanıyor.",
+ b2a:"20'si de cevap versin", b2b:"17'si cevap versin, süre dolsun", hint:"Önce 1. adımda e-postaları gönder.",
+ h3:"3. İşçi gönderirken çöküyor", p3:"İşçi yarıda ölürse e-postanın gidip gitmediğini kimse bilemiyor. Yeniden göndermek, tedarikçiye aynı e-postayı iki kez ulaştırabilir.", s3:"Her e-posta gönderilmeden önce işaretleniyor. Sistem yarım kalanı asla kendiliğinden tekrarlamıyor. Listeye koyuyor, kararı bir insan veriyor.",
+ b3:"Gönder ve iki işçiyi çökert",
+ board:"Şu an ne oluyor", empty:"Başlamak için soldaki düğmelerden birine bas.",
+ waiting:"Kuyrukta", sending:"Gönderiliyor", sent:"Gitti", quoted:"Cevap verdi", check:"Kontrol et",
+ l_inside:"E-postaları site kendisi gönderiyor. Alıcı bekliyor.", l_queue:"Site kuyruğa 20 iş bırakıp cevap verdi. Alıcı işine devam edebilir.", l_inside_end:"Alıcı cevabı ancak şimdi aldı.",
+ l_sent:"20 e-postanın hepsi gitti.", l_reply:n=>`${n} tedarikçi fiyatını yazdı.`, l_deadline:"Süre doldu. Zamanlanmış iş isteği kapatıyor.",
+ l_best:(e,a,n)=>`Bir işçi ${n} fiyatı karşılaştırdı. En iyi teklif: ${e}, ${a} $.`,
+ l_crash:"İki işçi gönderirken ölecek: biri e-posta çıkmadan hemen önce, biri hemen sonra.", l_rest:"18 e-posta gitti. Yarım kalan iki iş başka işçilere geçti, onlar işareti görüp yeniden göndermedi.",
+ l_wait:"Sistem, işçi sadece yavaş olabilir diye biraz bekliyor.", l_check:"İki e-postanın durumu belirsiz. Bir insanın bakması için listelendiler.", l_again:e=>`${e} adresine yeniden gönderdin.`,
+ check_title:"Bu e-postalar ulaştı mı?", check_help:"Test posta kutusunu aç ve adresi ara. Biri aslında ulaştı. Yalnızca diğerine yeniden gönder.", mailbox:"Test posta kutusunu aç", again:"Yeniden gönder", arrived:"Ulaşmış", l_arrived:e=>`${e} adresine giden e-postayı posta kutusunda buldun, yeniden gönderilmiyor.`, failed:"Sunucu cevap vermedi. Her şey çalışıyor mu?" } };
+const STATES = ["waiting","sending","sent","quoted","check"], $ = id => document.getElementById(id);
+let lang = localStorage.lang || "en", T, rfq = null, run = 0, started, now = {}, log = [], waits = {}, arrived = new Set(), busy = false;
+
+const post = async (url, body) => { const r = await fetch(url, { method:"POST", body: body && JSON.stringify(body) }); if (!r.ok) throw Error(r.status); return r.json(); };
+const say = (key, ...args) => { log.push([((performance.now() - started) / 1000).toFixed(1), key, args]); draw(); };
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+function draw() {
+  T = TEXT[lang]; document.documentElement.lang = lang; $("lang").textContent = lang === "en" ? "Türkçe" : "English";
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = T[e.dataset.t]);
+  for (const mode of ["inside","queue"]) $("wait-" + mode).textContent = waits[mode] == null ? "–" : waits[mode].toFixed(1) + (lang === "en" ? " s" : " sn");
+  const list = now.suppliers || [], open = list.length && !now.summary, sent = list.filter(s => s.state === "sent").length;
+  $("all").disabled = $("some").disabled = busy || !(open && sent === 20); $("hint").hidden = !$("all").disabled || busy || !!list.length;
+  document.querySelectorAll("[data-run]").forEach(b => b.disabled = busy);
+  $("empty").hidden = !!list.length || !!log.length;
+  $("counts").innerHTML = list.length ? STATES.map(s => `<div class="${s === "check" && !list.some(x => x.state === s) ? "" : s}"><strong>${list.filter(x => x.state === s).length}</strong>${T[s]}</div>`).join("") : "";
+  $("tiles").innerHTML = list.map(s => `<div class="tile ${s.state}"><strong>${+s.email.match(/\d+/)[0]}</strong>${s.amount ? "$" + Math.round(s.amount).toLocaleString("en") : T[s.state]}</div>`).join("");
+  $("log").innerHTML = log.map(([t, key, args]) => `<li><time>${t} s</time><span>${typeof T[key] === "function" ? T[key](...args) : T[key]}</span></li>`).join("");
+  const check = list.filter(s => s.state === "check" && !arrived.has(s.email));
+  $("checks").innerHTML = check.length ? `<h2>${T.check_title}</h2><p>${T.check_help} <a href="http://localhost:8025" target="_blank">${T.mailbox}</a></p><ul>${check.map(s => `<li>${s.email} <button data-again="${s.email}">${T.again}</button><button class="second" data-arrived="${s.email}">${T.arrived}</button></li>`).join("")}</ul>` : "";
+}
+
+async function refresh() { now = await (await fetch("/demo/rfqs/" + rfq)).json(); draw(); return now; }
+async function until(done) { const mine = run; while (mine === run) { if (done(await refresh())) return true; await sleep(200); } return false; }
+const count = (d, state) => d.suppliers.filter(s => s.state === state).length;
+
+async function start(mode) {
+  run++; busy = true; now = {}; log = []; arrived.clear(); draw();
+  rfq = (await post("/demo/rfqs")).id; await refresh(); started = performance.now();
+  if (mode === "crash") say("l_crash"); if (mode === "inside") { waits.inside = null; say("l_inside"); }
+  const sending = post(`/demo/rfqs/${rfq}/send/${mode}`).then(() => {
+    if (mode === "crash") return; waits[mode] = (performance.now() - started) / 1000; say(mode === "inside" ? "l_inside_end" : "l_queue"); });
+  if (mode === "crash") { await sending; await until(d => count(d, "sent") === 18 && !count(d, "waiting")); say("l_rest"); say("l_wait"); await until(d => count(d, "check") === 2); say("l_check"); }
+  else { await until(d => count(d, "sent") === 20); await sending; if (mode === "queue") say("l_sent"); }
+  busy = false; draw();
+}
+async function answer(n) {
+  busy = true; await post(`/demo/rfqs/${rfq}/reply/${n}`); await refresh(); say("l_reply", n);
+  if (n < 20) { await sleep(1200); await post(`/demo/rfqs/${rfq}/deadline`); say("l_deadline"); }
+  await until(d => d.summary); const q = now.summary.quotes; say("l_best", q[0].email, Math.round(q[0].amount).toLocaleString("en"), q.length); busy = false; draw();
+}
+const guard = work => work.catch(() => { busy = false; say("failed"); });
+document.addEventListener("click", ({ target: b }) => {
+  if (b.id === "lang") { lang = localStorage.lang = lang === "en" ? "tr" : "en"; draw(); }
+  else if (b.dataset.run) guard(start(b.dataset.run));
+  else if (b.id === "all") guard(answer(20)); else if (b.id === "some") guard(answer(17));
+  else if (b.dataset.arrived) { arrived.add(b.dataset.arrived); say("l_arrived", b.dataset.arrived); }
+  else if (b.dataset.again) { const e = b.dataset.again; b.disabled = true; guard(post(`/rfqs/${rfq}/resend`, { suppliers:[e] }).then(async () => { say("l_again", e); await until(d => d.suppliers.find(s => s.email === e).state === "sent"); })); }
+});
+started = performance.now(); draw();
+</script>
+</body>
+</html>

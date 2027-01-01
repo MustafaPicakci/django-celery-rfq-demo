@@ -1,6 +1,7 @@
 import secrets
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -24,8 +25,7 @@ class Rfq(models.Model):
         ]
 
 
-# No task runs this long. An email that is still "sending" after this lost its worker halfway.
-UNCONFIRMED_AFTER = timedelta(minutes=5)
+UNCONFIRMED_AFTER = timedelta(seconds=settings.UNCONFIRMED_AFTER_SECONDS)
 
 
 class InvitationQuerySet(models.QuerySet):

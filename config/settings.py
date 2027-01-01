@@ -2,6 +2,7 @@ import os
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
+DEMO = os.environ.get("DEMO") == "1"  # Adds the demo page.
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 INSTALLED_APPS = ["rfq"]
@@ -29,6 +30,10 @@ DEFAULT_FROM_EMAIL = "buyer@example.com"
 # The local mail server answers instantly. This stands in for a real, slower provider.
 SIMULATED_EMAIL_DELAY = float(os.environ.get("SIMULATED_EMAIL_DELAY", 0))
 
+# An email that is still being sent after this many seconds lost its worker halfway.
+# Keep it above CELERY_TASK_TIME_LIMIT. The demo uses a short time so that you do not have to wait.
+UNCONFIRMED_AFTER_SECONDS = int(os.environ.get("UNCONFIRMED_AFTER_SECONDS", 300))
+
 CELERY_BROKER_URL = os.environ["CELERY_BROKER_URL"]
 CELERY_TASK_IGNORE_RESULT = True  # Progress is kept in PostgreSQL, so no result backend is needed.
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
@@ -46,7 +51,7 @@ CELERY_TASK_PUBLISH_RETRY_POLICY = {"max_retries": 1, "interval_start": 0, "inte
 CELERY_BROKER_TRANSPORT_OPTIONS = {"confirm_publish": True}
 
 CELERY_TASK_DEFAULT_QUEUE = "default"
-CELERY_TASK_ROUTES = {"rfq.tasks.send_invitation": {"queue": "email"}}
+CELERY_TASK_ROUTES = {"rfq.tasks.send_invitation": {"queue": "email"}, "rfq.demo.send_and_crash": {"queue": "email"}}
 
 CELERY_BEAT_SCHEDULE = {
     "close-overdue-rfqs": {"task": "rfq.tasks.close_overdue_rfqs", "schedule": 60},
