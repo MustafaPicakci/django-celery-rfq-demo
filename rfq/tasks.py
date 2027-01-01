@@ -46,7 +46,7 @@ def close_overdue_rfqs() -> None:
 def resend_missed_invitations() -> None:
     """Runs every minute. Picks up invitations that were saved but never reached the queue."""
     missed = Invitation.objects.filter(
-        sending_at=None, sent_at=None, rfq__closed_at=None, queued_at__lte=timezone.now() - RESEND_AFTER
+        sending_at=None, sent_at=None, rfq__in=Rfq.objects.filter(closed_at=None), queued_at__lte=timezone.now() - RESEND_AFTER
     )
     for invitation_id in missed.values_list("id", flat=True):
         # Only the run that changes the time queues the email, so the queue cannot fill up with copies.

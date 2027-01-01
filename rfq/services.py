@@ -64,12 +64,15 @@ def send_invitation(invitation_id: int) -> bool:
 
 
 def start_sending(invitation_id: int) -> bool:
-    """One UPDATE, so of several workers with the same invitation exactly one gets True."""
+    """One UPDATE, so of several workers with the same invitation exactly one gets True.
+
+    `sending_at` must be checked by the UPDATE itself. A filter such as `rfq__closed_at` would make Django
+    move all the conditions into a subquery, which PostgreSQL does not check again after waiting for another worker.
+    """
     now = timezone.now()
+    open_rfqs = Rfq.objects.filter(closed_at=None, deadline__gt=now)
     return bool(
-        Invitation.objects.filter(
-            pk=invitation_id, sending_at=None, sent_at=None, rfq__closed_at=None, rfq__deadline__gt=now
-        ).update(sending_at=now)
+        Invitation.objects.filter(pk=invitation_id, sending_at=None, sent_at=None, rfq__in=open_rfqs).update(sending_at=now)
     )
 
 

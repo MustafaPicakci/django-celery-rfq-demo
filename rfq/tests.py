@@ -157,9 +157,10 @@ class ConcurrencyTest(TransactionTestCase):
             return list(pool.map(run, arguments))
 
     def test_workers_with_the_same_message_send_one_email(self):
-        invitation = make_rfq(1).invitations.get()
-        sent = self.in_parallel(services.send_invitation, [invitation.pk] * 8)
-        self.assertEqual((sent.count(True), len(mail.outbox)), (1, 1))
+        for invitation in make_rfq(25).invitations.all():  # Repeated, because a race does not show up every time.
+            mail.outbox.clear()
+            sent = self.in_parallel(services.send_invitation, [invitation.pk] * 8)
+            self.assertEqual((sent.count(True), len(mail.outbox)), (1, 1))
 
     def test_email_is_not_repeated_when_the_database_fails_after_sending(self):
         invitation = make_rfq(1).invitations.get()
