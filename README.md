@@ -80,7 +80,7 @@ I killed the workers, RabbitMQ and PostgreSQL several times while 120 emails wer
 | All three workers at once | No email went out twice by itself. 2 to 12 were listed for checking |
 | RabbitMQ | All 120 arrived, each of them once |
 | PostgreSQL | No email went out twice by itself. At most one was listed for checking |
-| The email server | The remaining emails went out after it came back |
+| The email server | The emails still in the queue went out after it came back. The 12 being sent at that moment were listed for checking |
 
 If RabbitMQ is down when the buyer sends the request, the request is still saved and the emails go out later.
 

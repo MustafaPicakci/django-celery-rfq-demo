@@ -80,7 +80,7 @@ stateDiagram-v2
 | Üç işçinin hepsi birden | Hiçbir e-posta kendiliğinden iki kez gitmedi. 2 ile 12 arasında e-posta kontrol listesine düştü |
 | RabbitMQ | 120'si de ulaştı, her biri bir kez |
 | PostgreSQL | Hiçbir e-posta kendiliğinden iki kez gitmedi. En fazla bir tanesi kontrol listesine düştü |
-| E-posta sunucusu | Geri gelince kalan e-postalar gitti |
+| E-posta sunucusu | Geri gelince kuyrukta bekleyenler gitti. O anda gönderilmekte olan 12 e-posta kontrol listesine düştü |
 
 Alıcı isteği gönderdiğinde RabbitMQ kapalıysa istek yine kaydedilir, e-postalar sonra gider.
 
