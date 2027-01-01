@@ -32,7 +32,13 @@ def create_rfq(request: HttpRequest) -> JsonResponse:
     if not 1 <= len(title) <= 200 or not 1 <= len(emails) <= MAX_SUPPLIERS or not 1 <= days <= 90:
         return JsonResponse({"error": f"Use 1-200 characters, 1-{MAX_SUPPLIERS} suppliers and 1-90 days."}, status=400)
 
-    rfq = services.create_rfq(title, emails, timezone.now() + timedelta(days=days))
+    request_key = request.headers.get("Idempotency-Key") or None
+    if request_key and len(request_key) > 64:
+        return JsonResponse({"error": "The Idempotency-Key can have up to 64 characters."}, status=400)
+
+    rfq, is_new = services.create_rfq(title, emails, timezone.now() + timedelta(days=days), request_key)
+    if not is_new:
+        return JsonResponse({"id": rfq.pk, "queued": True}, status=200)
     queued = tasks.queue_invitations(rfq.pk, rfq.invitations.values_list("id", flat=True))  # After the commit, so a worker never looks for a row that is not there yet.
     return JsonResponse({"id": rfq.pk, "queued": queued}, status=202)
 

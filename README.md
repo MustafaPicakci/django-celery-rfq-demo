@@ -88,6 +88,8 @@ I killed the workers, RabbitMQ and PostgreSQL several times while 120 emails wer
 
 If RabbitMQ is down when the buyer sends the request, the request is still saved and the emails go out later.
 
+The tests also let eight workers or people do the same thing at the same moment: take one email, send the last price, close a request, resend an email, or submit a request twice. Each time exactly one of them succeeds. For the last case, send an `Idempotency-Key` header with `POST /rfqs`.
+
 ## Where to look in the code
 
 | File | Contents |

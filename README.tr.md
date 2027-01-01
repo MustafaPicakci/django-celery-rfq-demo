@@ -88,6 +88,8 @@ stateDiagram-v2
 
 Alıcı isteği gönderdiğinde RabbitMQ kapalıysa istek yine kaydedilir, e-postalar sonra gider.
 
+Testler ayrıca sekiz işçiye veya kişiye aynı şeyi aynı anda yaptırır: bir e-postayı almak, son fiyatı göndermek, isteği kapatmak, e-postayı yeniden göndermek ya da isteği iki kez göndermek. Her seferinde yalnızca biri başarılı olur. Son durum için `POST /rfqs` isteğine bir `Idempotency-Key` başlığı ekle.
+
 ## Kodda nereye bakmalı
 
 | Dosya | İçerik |

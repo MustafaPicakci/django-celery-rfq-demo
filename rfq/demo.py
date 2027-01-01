@@ -44,7 +44,7 @@ def page(request: HttpRequest) -> HttpResponse:
 
 @require_POST
 def create(request: HttpRequest) -> JsonResponse:
-    rfq = services.create_rfq("Steel pipes", SUPPLIERS, timezone.now() + timedelta(days=7))
+    rfq, _ = services.create_rfq("Steel pipes", SUPPLIERS, timezone.now() + timedelta(days=7))
     Rfq.objects.filter(pk=rfq.pk).update(title=f"Steel pipes RFQ{rfq.pk}")  # To tell the emails of each run apart.
     return JsonResponse({"id": rfq.pk})
 

@@ -18,6 +18,7 @@ class Rfq(models.Model):
     deadline = models.DateTimeField()
     closed_at = models.DateTimeField(null=True)
     summary = models.JSONField(null=True)
+    request_key = models.CharField(max_length=64, null=True, unique=True)  # The same key never creates a second RFQ.
 
     class Meta:
         indexes = [

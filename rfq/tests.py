@@ -22,7 +22,7 @@ class WorkerDied(BaseException):
 
 def make_rfq(suppliers=2, **delta):
     emails = [f"s{number}@example.com" for number in range(suppliers)]
-    return services.create_rfq("Steel pipes", emails, timezone.now() + timedelta(**(delta or {"days": 7})))
+    return services.create_rfq("Steel pipes", emails, timezone.now() + timedelta(**(delta or {"days": 7})))[0]
 
 
 class TasksRunImmediately:
@@ -53,6 +53,14 @@ class WorkflowTest(TasksRunImmediately, TestCase):
         self.assertEqual(rfq.summary["best"], "b@example.com")
         self.assertEqual([quote["amount"] for quote in rfq.summary["quotes"]], ["99.00", "120.50"])
         self.assertEqual(self.post(f"/quotes/{first.token}", amount="1").status_code, 409)
+
+    def test_double_click_sends_one_email(self):
+        data = json.dumps({"title": "Steel pipes", "suppliers": ["a@example.com"]})
+        headers = {"host": "localhost", "Idempotency-Key": "click-1"}
+        answers = [self.client.post("/rfqs", data, content_type="application/json", headers=headers) for _ in range(2)]
+        self.assertEqual([answer.status_code for answer in answers], [202, 200])
+        self.assertEqual(answers[0].json()["id"], answers[1].json()["id"])
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_bad_input_is_refused(self):
         for data in ({}, {"title": "x", "suppliers": ["not an email"]}, {"title": "x", "suppliers": []}, {"title": 5, "suppliers": ["a@example.com"]}):
@@ -180,6 +188,33 @@ class ConcurrencyTest(TransactionTestCase):
         self.assertEqual(len(mail.outbox), 1)
 
     def test_exactly_one_of_the_simultaneous_quotes_is_the_last(self):
-        tokens = list(make_rfq(8).invitations.values_list("token", flat=True))
-        results = self.in_parallel(lambda token: services.save_quote(token, 10), tokens)
-        self.assertEqual([everyone_answered for _, everyone_answered in results].count(True), 1)
+        for _ in range(10):
+            tokens = list(make_rfq(8).invitations.values_list("token", flat=True))
+            results = self.in_parallel(lambda token: services.save_quote(token, 10), tokens)
+            self.assertEqual([everyone_answered for _, everyone_answered in results].count(True), 1)
+
+    def test_simultaneous_requests_with_one_key_create_one_rfq(self):
+        for number in range(10):
+            deadline = timezone.now() + timedelta(days=7)
+            results = self.in_parallel(lambda _: services.create_rfq("x", ["a@example.com"], deadline, f"key-{number}"), range(8))
+            self.assertEqual([is_new for _, is_new in results].count(True), 1)
+            self.assertEqual(len({rfq.pk for rfq, _ in results}), 1)
+
+    def test_rfq_is_closed_once(self):
+        for _ in range(10):
+            closed = self.in_parallel(services.consolidate, [make_rfq(1).pk] * 8)
+            self.assertEqual(closed.count(True), 1)
+
+    def test_two_people_cannot_resend_the_same_email(self):
+        for _ in range(10):
+            rfq = make_rfq(1)
+            rfq.invitations.update(sending_at=timezone.now() - UNCONFIRMED_AFTER)
+            released = self.in_parallel(lambda _: services.release_unconfirmed(rfq.pk, ["s0@example.com"]), range(8))
+            self.assertEqual(sum(map(len, released)), 1)
+
+    def test_simultaneous_schedulers_queue_a_missed_email_once(self):
+        for _ in range(10):
+            make_rfq(1).invitations.update(queued_at=timezone.now() - tasks.RESEND_AFTER)
+            with patch("rfq.tasks.send_invitation.delay") as delay:
+                self.in_parallel(lambda _: tasks.resend_missed_invitations(), range(8))
+            self.assertEqual(delay.call_count, 1)

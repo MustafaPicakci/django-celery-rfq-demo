@@ -8,7 +8,7 @@ from smtplib import SMTPRecipientsRefused, SMTPResponseException
 
 from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
-from django.db import InterfaceError, OperationalError, connection, transaction
+from django.db import IntegrityError, InterfaceError, OperationalError, connection, transaction
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -25,11 +25,17 @@ class RfqClosed(Exception):
     pass
 
 
-def create_rfq(title: str, emails: list[str], deadline: datetime) -> Rfq:
-    with transaction.atomic():
-        rfq = Rfq.objects.create(title=title, deadline=deadline)
-        Invitation.objects.bulk_create(Invitation(rfq=rfq, email=email) for email in emails)
-    return rfq
+def create_rfq(title: str, emails: list[str], deadline: datetime, request_key: str | None = None) -> tuple[Rfq, bool]:
+    """Returns the RFQ and whether it is new. A double click or a repeated request with the same key gets the first one."""
+    try:
+        with transaction.atomic():
+            rfq = Rfq.objects.create(title=title, deadline=deadline, request_key=request_key)
+            Invitation.objects.bulk_create(Invitation(rfq=rfq, email=email) for email in emails)
+        return rfq, True
+    except IntegrityError:
+        if request_key is None:
+            raise
+        return Rfq.objects.get(request_key=request_key), False
 
 
 def send_invitation(invitation_id: int) -> bool:
