@@ -1,0 +1,60 @@
+x-app: &app
+  build: .
+  image: django-celery-rfq-demo
+  env_file: .env
+  depends_on:
+    db: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+    mail: { condition: service_started }
+
+services:
+  migrate:
+    <<: *app
+    command: python manage.py migrate
+
+  web:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Add capacity with: docker compose up -d --scale worker=3
+  worker:
+    <<: *app
+    command: celery -A config worker --queues default,email --concurrency 4 --loglevel info
+    restart: unless-stopped
+    stop_grace_period: 90s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Starts the periodic tasks. Run exactly one.
+  beat:
+    <<: *app
+    command: celery -A config beat --schedule /tmp/beat --loglevel info
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rfq
+      POSTGRES_DB: rfq
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    healthcheck:
+      test: pg_isready -U rfq
+      interval: 2s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports: ["127.0.0.1:15672:15672"]
+    healthcheck:
+      test: rabbitmq-diagnostics -q check_port_connectivity
+      interval: 5s
+      retries: 30
+
+  # Catches every email. Nothing leaves your computer.
+  mail:
+    image: axllent/mailpit
+    ports: ["127.0.0.1:8025:8025"]
