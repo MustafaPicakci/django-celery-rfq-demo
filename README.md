@@ -29,7 +29,11 @@ docker compose up -d --build --scale worker=3
 
 Open **http://localhost:8000** and press the buttons. The page explains each step while it happens.
 
-No real email is sent. All messages arrive in a test mailbox at http://localhost:8025.
+No real email is sent. All messages arrive in a test mailbox at **http://localhost:8025**. Open it in a second window next to the demo and watch:
+
+- **Without a queue**, the emails arrive one after another while the buyer waits.
+- **With a queue**, all 20 arrive within about a second, and the buyer already has an answer.
+- **After the crash**, search for `supplier07` and `supplier14`. Only the second one is there, and the demo page asks you what to do with each.
 
 To remove everything, run `docker compose down`.
 

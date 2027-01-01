@@ -29,7 +29,11 @@ docker compose up -d --build --scale worker=3
 
 **http://localhost:8000** adresini aç ve düğmelere bas. Sayfa her adımı olurken anlatıyor. Sağ üstten Türkçeye geçebilirsin.
 
-Gerçek e-posta gönderilmez. Bütün mesajlar http://localhost:8025 adresindeki test posta kutusuna düşer.
+Gerçek e-posta gönderilmez. Bütün mesajlar **http://localhost:8025** adresindeki test posta kutusuna düşer. Onu ikinci bir pencerede demonun yanına aç ve izle:
+
+- **Kuyruksuz** gönderince e-postalar tek tek düşer, alıcı bu sırada bekler.
+- **Kuyrukla** gönderince 20 e-posta bir saniye kadar içinde gelir, alıcı ise cevabını çoktan almıştır.
+- **Çökmeden sonra** `supplier07` ve `supplier14` adreslerini ara. Yalnızca ikincisi oradadır, demo ekranı her biri için ne yapacağını sana sorar.
 
 Her şeyi kaldırmak için `docker compose down` çalıştır.
 
