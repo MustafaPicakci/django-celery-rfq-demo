@@ -28,7 +28,7 @@ button:focus-visible, a:focus-visible { outline:3px solid #9cc0f5; outline-offse
 .tile { border-radius:7px; padding:6px 4px; text-align:center; font-size:13px; background:#eef0f3; min-height:50px } .tile strong { display:block }
 .sending { background:var(--busybg)!important } .sent { background:var(--okbg)!important; color:var(--ok) } .quoted { background:var(--ok)!important; color:#fff } .check { background:var(--warnbg)!important; color:var(--warn); outline:2px solid #e59a3c }
 #log { list-style:none; padding:0; margin:16px 0 0 } #log li { padding:6px 0; border-top:1px solid var(--line); display:flex; gap:10px } #log time { color:var(--soft); flex:0 0 52px; font-variant-numeric:tabular-nums }
-#checks { margin-top:14px } #checks button { padding:3px 10px; margin:0 0 0 8px } #checks li { margin-bottom:6px }
+#checks { margin-top:14px } #checks button { padding:3px 10px; margin:0 } #checks ul { list-style:none; padding:0 } #checks li { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin-bottom:8px }
 .empty { color:var(--soft) }
 @media (max-width:860px) { .cols { grid-template-columns:1fr } .board { position:static } }
 </style>
@@ -72,7 +72,7 @@ en: { title:"One request, 20 emails, and nobody has to wait",
  l_best:(e,a,n)=>`A worker compared ${n} prices. Best offer: ${e} with $${a}.`,
  l_crash:"Two workers will die while sending: one just before its email leaves, one just after.", l_rest:"18 emails are out. The two unfinished jobs went to other workers, which saw the mark and did not send them again.",
  l_wait:"The system waits a moment in case a worker is only slow.", l_check:"Two emails are uncertain. They are listed for a person.", l_again:e=>`You sent the email to ${e} again.`,
- check_title:"Did these emails arrive?", check_help:"Open the test mailbox and search for the address. One of them did arrive. Send again only to the other one.", mailbox:"Open the test mailbox", again:"Send again", arrived:"It arrived" , l_arrived:e=>`You found the email to ${e} in the mailbox, so it is not sent again.`, failed:"The server did not answer. Is everything running?" },
+ check_title:"Did these emails arrive?", check_help:"Look for each email in the test mailbox. One of them did arrive. Send again only to the other one.", mailbox:"Mailbox", again:"Send again", arrived:"It arrived" , l_arrived:e=>`You found the email to ${e} in the mailbox, so it is not sent again.`, failed:"The server did not answer. Is everything running?" },
 tr: { title:"Tek istek, 20 e-posta ve kimse beklemiyor",
  intro:"Bir alıcının çelik boruya ihtiyacı var ve 20 tedarikçiden fiyat istiyor. Her tedarikçiye e-posta gidiyor, tedarikçi fiyatını yazıyor, en iyi teklif seçiliyor. Bu sayfa böyle bir sistemde bozulan üç şeyi ve bunların Django, Celery ve RabbitMQ ile nasıl çözüldüğünü gösteriyor.",
  problem:"Sorun", solution:"Çözüm",
@@ -89,7 +89,7 @@ tr: { title:"Tek istek, 20 e-posta ve kimse beklemiyor",
  l_best:(e,a,n)=>`Bir işçi ${n} fiyatı karşılaştırdı. En iyi teklif: ${e}, ${a} $.`,
  l_crash:"İki işçi gönderirken ölecek: biri e-posta çıkmadan hemen önce, biri hemen sonra.", l_rest:"18 e-posta gitti. Yarım kalan iki iş başka işçilere geçti, onlar işareti görüp yeniden göndermedi.",
  l_wait:"Sistem, işçi sadece yavaş olabilir diye biraz bekliyor.", l_check:"İki e-postanın durumu belirsiz. Bir insanın bakması için listelendiler.", l_again:e=>`${e} adresine yeniden gönderdin.`,
- check_title:"Bu e-postalar ulaştı mı?", check_help:"Test posta kutusunu aç ve adresi ara. Biri aslında ulaştı. Yalnızca diğerine yeniden gönder.", mailbox:"Test posta kutusunu aç", again:"Yeniden gönder", arrived:"Ulaşmış", l_arrived:e=>`${e} adresine giden e-postayı posta kutusunda buldun, yeniden gönderilmiyor.`, failed:"Sunucu cevap vermedi. Her şey çalışıyor mu?" } };
+ check_title:"Bu e-postalar ulaştı mı?", check_help:"Her e-postayı test posta kutusunda ara. Biri aslında ulaştı. Yalnızca diğerine yeniden gönder.", mailbox:"Posta kutusu", again:"Yeniden gönder", arrived:"Ulaşmış", l_arrived:e=>`${e} adresine giden e-postayı posta kutusunda buldun, yeniden gönderilmiyor.`, failed:"Sunucu cevap vermedi. Her şey çalışıyor mu?" } };
 const STATES = ["waiting","sending","sent","quoted","check"], $ = id => document.getElementById(id);
 let lang = localStorage.lang || "en", T, rfq = null, run = 0, started, now = {}, log = [], waits = {}, arrived = new Set(), busy = false;
 
@@ -109,7 +109,7 @@ function draw() {
   $("tiles").innerHTML = list.map(s => `<div class="tile ${s.state}"><strong>${+s.email.match(/\d+/)[0]}</strong>${s.amount ? "$" + Math.round(s.amount).toLocaleString("en") : T[s.state]}</div>`).join("");
   $("log").innerHTML = log.map(([t, key, args]) => `<li><time>${t} s</time><span>${typeof T[key] === "function" ? T[key](...args) : T[key]}</span></li>`).join("");
   const check = list.filter(s => s.state === "check" && !arrived.has(s.email));
-  $("checks").innerHTML = check.length ? `<h2>${T.check_title}</h2><p>${T.check_help} <a href="http://localhost:8025" target="_blank">${T.mailbox}</a></p><ul>${check.map(s => `<li>${s.email} <button data-again="${s.email}">${T.again}</button><button class="second" data-arrived="${s.email}">${T.arrived}</button></li>`).join("")}</ul>` : "";
+  $("checks").innerHTML = check.length ? `<h2>${T.check_title}</h2><p>${T.check_help}</p><ul>${check.map(s => `<li>${s.email} <a href="http://localhost:8025/search?q=${encodeURIComponent(`to:${s.email} subject:RFQ${rfq}`)}" target="_blank">${T.mailbox}</a><button data-again="${s.email}">${T.again}</button><button class="second" data-arrived="${s.email}">${T.arrived}</button></li>`).join("")}</ul>` : "";
 }
 
 async function refresh() { now = await (await fetch("/demo/rfqs/" + rfq)).json(); draw(); return now; }

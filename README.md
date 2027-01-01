@@ -33,7 +33,7 @@ No real email is sent. All messages arrive in a test mailbox at **http://localho
 
 - **Without a queue**, the emails arrive one after another while the buyer waits.
 - **With a queue**, all 20 arrive within about a second, and the buyer already has an answer.
-- **After the crash**, search for `supplier07` and `supplier14`. Only the second one is there, and the demo page asks you what to do with each.
+- **After the crash**, the demo page links to the two uncertain emails. One is in the mailbox, the other is not, and you decide which to send again.
 
 To remove everything, run `docker compose down`.
 

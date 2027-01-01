@@ -33,7 +33,7 @@ Gerçek e-posta gönderilmez. Bütün mesajlar **http://localhost:8025** adresin
 
 - **Kuyruksuz** gönderince e-postalar tek tek düşer, alıcı bu sırada bekler.
 - **Kuyrukla** gönderince 20 e-posta bir saniye kadar içinde gelir, alıcı ise cevabını çoktan almıştır.
-- **Çökmeden sonra** `supplier07` ve `supplier14` adreslerini ara. Yalnızca ikincisi oradadır, demo ekranı her biri için ne yapacağını sana sorar.
+- **Çökmeden sonra** demo ekranı durumu belirsiz iki e-postaya bağlantı verir. Biri posta kutusundadır, diğeri değildir. Hangisinin yeniden gideceğine sen karar verirsin.
 
 Her şeyi kaldırmak için `docker compose down` çalıştır.
 
